@@ -756,14 +756,14 @@
         };
     }
 
-    let last = 0;
+    let last = 0, running = false;
     function frame(t) {
         const dt = Math.min(50, t - (last || t)) / 16.7;
         last = t;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         if (scene) ctx.drawImage(scene, 0, 0);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         if (flakes.length) {
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             ctx.fillStyle = 'rgba(255,255,255,0.85)';
             for (const f of flakes) {
                 f.y += f.v * dt;
@@ -774,15 +774,531 @@
                 ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
                 ctx.fill();
             }
-            requestAnimationFrame(frame);
         }
+        if (visitor) drawVisitor(t);
+        if ((flakes.length || visitor) && document.visibilityState === 'visible') requestAnimationFrame(frame);
+        else running = false;
+    }
+
+    // Start the loop once; it stops by itself when nothing moves
+    function kick() {
+        last = 0;
+        if (running) return;
+        running = true;
+        requestAnimationFrame(frame);
     }
 
     function paint() {
         drawScene();
         seedFlakes();
-        last = 0;
-        requestAnimationFrame(frame);
+        kick();
+    }
+
+    // ---------- visitors: now and then a bird or animal of the station's mountains ----------
+
+    // Rough life zones by where the station is
+    function regionOf(s) {
+        if (!s) return 'pnw';
+        const { state, lat, lon } = s;
+        if (state === 'AK') return 'alaska';
+        if (state === 'WA' || state === 'OR') return lon > -119.9 ? 'inland' : 'pnw';
+        if (state === 'CA') return lat > 40.6 && lon < -121.2 ? 'pnw' : 'sierra';
+        if (state === 'NV') return lon < -118.5 ? 'sierra' : 'basin';
+        if (state === 'AZ' || state === 'NM') return 'southwest';
+        if (state === 'UT') return lat < 38.6 ? 'southwest' : 'rockies';
+        if (state === 'CO') return lat < 37.6 ? 'southwest' : 'rockies';
+        return 'rockies'; // ID, MT, WY, SD
+    }
+
+    const WINTER = [11, 12, 1, 2, 3, 4];
+    const SUMMER = [5, 6, 7, 8, 9, 10];
+    const ALL = ['pnw', 'inland', 'sierra', 'basin', 'rockies', 'southwest', 'alaska'];
+    // kind: how it moves. where: regions. ft: [lowest, highest] elevation. w: how often, relative.
+    // day/night: birds only by day. look: how it's drawn (sizes in px on a phone)
+    const VISITORS = [
+        { key: 'nutcracker', name: 'Clark’s nutcracker', kind: 'fly', where: ['pnw', 'inland', 'sierra', 'basin', 'rockies', 'southwest'], ft: [4500, 13000], w: 3,
+          look: { len: 22, color: '#8d9295', wing: '#1f2124', patch: '#f2f2f0', tail: '#1f2124', flap: 7 } },
+        { key: 'canadajay', name: 'Canada jay', kind: 'fly', where: ['pnw', 'inland', 'rockies', 'alaska'], ft: [2500, 12000], w: 2.5,
+          look: { len: 21, color: '#8f969b', wing: '#6d7479', head: '#e9eaea', cap: '#3a3e42', tail: '#6d7479', flap: 6 } },
+        { key: 'steller', name: 'Steller’s jay', kind: 'fly', where: ['pnw', 'inland', 'sierra', 'rockies', 'southwest'], ft: [0, 10000], w: 2,
+          look: { len: 22, color: '#2b3e66', wing: '#26468a', head: '#1d2030', crest: true, tail: '#26468a', flap: 6 } },
+        { key: 'raven', name: 'Common raven', kind: 'fly', where: ALL, ft: [0, 14000], w: 2,
+          look: { len: 36, color: '#1d1e24', wing: '#1d1e24', tail: '#1d1e24', flap: 3.2, wedge: true } },
+        { key: 'goldeneagle', name: 'Golden eagle', kind: 'glide', where: ['inland', 'sierra', 'basin', 'rockies', 'southwest', 'alaska'], ft: [0, 14000], w: 0.7,
+          look: { len: 44, color: '#4a3527', wing: '#3f2d21', head: '#9a7440', tail: '#3f2d21', flap: 1.6 } },
+        { key: 'baldeagle', name: 'Bald eagle', kind: 'glide', where: ['pnw', 'alaska'], ft: [0, 6000], w: 0.6,
+          look: { len: 44, color: '#3a2a20', wing: '#33251c', head: '#f4f2ec', tail: '#f4f2ec', flap: 1.6 } },
+        { key: 'rosyfinch', name: 'Gray-crowned rosy-finches', kind: 'flock', where: ['pnw', 'inland', 'sierra', 'basin', 'rockies', 'alaska'], ft: [5000, 14000], w: 1.2, months: WINTER,
+          look: { len: 12, color: '#7a5a52', wing: '#5d4540', head: '#a9aaa8', tail: '#4b3a36', flap: 12 } },
+        { key: 'whptarmigan', name: 'White-tailed ptarmigan', kind: 'strut', where: ['rockies', 'southwest'], ft: [10500, 14500], w: 1.2,
+          look: { len: 16, h: 11, leg: 3, color: '#f6f6f3', summer: '#8a7656', light: true } },
+        { key: 'whptarmiganwa', name: 'White-tailed ptarmigan', kind: 'strut', where: ['pnw'], states: ['WA'], ft: [5800, 10000], w: 0.5,
+          look: { len: 16, h: 11, leg: 3, color: '#f6f6f3', summer: '#8a7656', light: true } },
+        { key: 'willowptarmigan', name: 'Willow ptarmigan', kind: 'strut', where: ['alaska'], ft: [0, 8000], w: 2,
+          look: { len: 18, h: 12, leg: 3, color: '#f6f6f3', summer: '#8a6a4a', light: true } },
+        { key: 'turkey', name: 'Wild turkey', kind: 'strut', where: ['pnw', 'sierra', 'southwest', 'inland'], ft: [0, 5000], w: 0.8,
+          look: { len: 30, h: 18, leg: 11, color: '#3e3128', head: '#b8474a', turkey: true } },
+
+        { key: 'hare', name: 'Snowshoe hare', kind: 'hop', where: ['pnw', 'inland', 'rockies', 'alaska', 'sierra'], ft: [2500, 12000], w: 3,
+          look: { len: 18, h: 11, leg: 5, head: 7, ear: 'long', earLen: 9, tail: 'puff', color: '#f7f7f5', summer: '#8c7458', tips: '#2a2624', light: true } },
+        { key: 'redfox', name: 'Red fox', kind: 'trot', where: ALL, ft: [0, 13000], w: 2.5,
+          look: { len: 28, h: 10, leg: 10, head: 8, ear: 'pt', earLen: 5, tail: 'bushy', tailLen: 20, color: '#b9632f', tailTip: '#f4efe6', socks: '#2a201b', snout: 1.2 } },
+        { key: 'coyote', name: 'Coyote', kind: 'trot', where: ['pnw', 'inland', 'sierra', 'basin', 'rockies', 'southwest'], ft: [0, 12000], w: 2.5,
+          look: { len: 34, h: 12, leg: 13, head: 9, ear: 'pt', earLen: 6, tail: 'bushy', tailLen: 17, color: '#8e7d66', tailTip: '#2b2621', snout: 1.2 } },
+        { key: 'marten', name: 'Pacific marten', kind: 'bound', where: ['pnw', 'sierra'], ft: [4000, 11000], w: 1.6,
+          look: { len: 26, h: 7, leg: 5, head: 6, ear: 'round', tail: 'bushy', tailLen: 15, color: '#5b3d27', bib: '#d79a45' } },
+        { key: 'amarten', name: 'American marten', kind: 'bound', where: ['inland', 'rockies', 'alaska'], ft: [2000, 12000], w: 1.6,
+          look: { len: 26, h: 7, leg: 5, head: 6, ear: 'round', tail: 'bushy', tailLen: 15, color: '#5b3d27', bib: '#d79a45' } },
+        { key: 'blacktail', name: 'Black-tailed deer', kind: 'walk', where: ['pnw'], ft: [0, 7000], w: 1.8,
+          look: { len: 44, h: 18, leg: 26, head: 10, ear: 'deer', earLen: 7, tail: 'short', color: '#7d6550', neck: 1, antler: 'deer', snout: 1.1 } },
+        { key: 'muledeer', name: 'Mule deer', kind: 'walk', where: ['inland', 'sierra', 'basin', 'rockies', 'southwest'], ft: [0, 10500], w: 1.8,
+          look: { len: 46, h: 19, leg: 27, head: 10, ear: 'deer', earLen: 9, tail: 'short', color: '#86715c', rump: '#ece6da', neck: 1, antler: 'deer', snout: 1.1 } },
+        { key: 'elk', name: 'Elk', kind: 'walk', where: ['pnw', 'inland', 'rockies', 'southwest'], ft: [0, 11500], w: 1.2,
+          look: { len: 62, h: 25, leg: 32, head: 12, ear: 'deer', earLen: 7, tail: 'short', color: '#9a7a55', mane: '#4f3a28', rump: '#e3d2b2', neck: 1.1, antler: 'elk', snout: 1.3 } },
+        { key: 'moose', name: 'Moose', kind: 'walk', where: ['rockies', 'inland', 'alaska'], ft: [0, 11000], w: 0.9,
+          look: { len: 66, h: 30, leg: 38, head: 14, ear: 'deer', earLen: 7, tail: 'none', color: '#3b2d24', neck: 0.6, antler: 'moose', snout: 1.7, hump: true } },
+        { key: 'goat', name: 'Mountain goat', kind: 'walk', where: ['rockies', 'inland', 'pnw', 'alaska'], states: ['WA', 'ID', 'MT', 'WY', 'CO', 'UT', 'AK'], ft: [5500, 14500], w: 1.1,
+          look: { len: 40, h: 20, leg: 17, head: 9, ear: 'pt', earLen: 4, tail: 'short', color: '#efebe1', neck: 0.6, horns: true, beard: true, light: true, hump: true } },
+        { key: 'lynx', name: 'Canada lynx', kind: 'walk', where: ['rockies', 'alaska'], ft: [2000, 11500], w: 0.35,
+          look: { len: 30, h: 13, leg: 15, head: 9, ear: 'tuft', earLen: 6, tail: 'bob', color: '#a99a86', snout: 0.6 } },
+        { key: 'wolverine', name: 'Wolverine', kind: 'bound', where: ['rockies', 'alaska', 'pnw'], states: ['WA', 'ID', 'MT', 'WY', 'AK'], ft: [5000, 13000], w: 0.25,
+          look: { len: 30, h: 12, leg: 7, head: 8, ear: 'round', tail: 'bushy', tailLen: 9, color: '#3b2b20', stripe: '#a8774a' } },
+        { key: 'wolf', name: 'Gray wolf', kind: 'trot', where: ['rockies', 'alaska', 'inland'], ft: [0, 11000], w: 0.5,
+          look: { len: 44, h: 15, leg: 17, head: 11, ear: 'pt', earLen: 6, tail: 'bushy', tailLen: 19, color: '#7b7670', tailTip: '#2a2826', snout: 1.3 } },
+        { key: 'redsquirrel', name: 'Red squirrel', kind: 'scamper', where: ['rockies', 'alaska', 'inland'], ft: [0, 11500], w: 1.6,
+          look: { len: 11, h: 6, leg: 3, head: 5, ear: 'pt', earLen: 2.5, tail: 'squirrel', tailLen: 11, color: '#8a4e2c' } },
+        { key: 'douglas', name: 'Douglas squirrel', kind: 'scamper', where: ['pnw', 'sierra'], ft: [0, 10000], w: 1.6,
+          look: { len: 11, h: 6, leg: 3, head: 5, ear: 'pt', earLen: 2.5, tail: 'squirrel', tailLen: 11, color: '#6b4f3a', belly: '#d99a52' } },
+        { key: 'abert', name: 'Abert’s squirrel', kind: 'scamper', where: ['southwest'], ft: [5500, 10000], w: 1.4,
+          look: { len: 13, h: 7, leg: 3.5, head: 5.5, ear: 'tuft', earLen: 4, tail: 'squirrel', tailLen: 12, color: '#5f6266' } },
+        { key: 'pika', name: 'American pika', kind: 'pika', where: ['pnw', 'inland', 'sierra', 'basin', 'rockies', 'southwest'], ft: [5000, 13500], w: 2, months: SUMMER,
+          look: { len: 9, color: '#8c7a66' } },
+        { key: 'collaredpika', name: 'Collared pika', kind: 'pika', where: ['alaska'], ft: [1500, 9000], w: 1.4, months: SUMMER,
+          look: { len: 9, color: '#837a6f', collar: '#a9a39a' } },
+        { key: 'marmot', name: 'Yellow-bellied marmot', kind: 'pika', where: ['sierra', 'basin', 'rockies', 'inland'], ft: [6500, 13500], w: 1, months: [5, 6, 7, 8, 9],
+          look: { len: 17, color: '#7a5d3e', belly: '#c79c55' } },
+        { key: 'hoary', name: 'Hoary marmot', kind: 'pika', where: ['alaska', 'pnw'], ft: [4500, 9500], w: 0.7, months: [5, 6, 7, 8, 9],
+          look: { len: 18, color: '#9b9690', belly: '#cfcac2' } },
+        { key: 'bear', name: 'Black bear', kind: 'walk', where: ['pnw', 'inland', 'sierra', 'rockies', 'southwest', 'alaska'], ft: [0, 11000], w: 0.8, months: [4, 5, 6, 7, 8, 9, 10],
+          look: { len: 46, h: 22, leg: 15, head: 12, ear: 'round', tail: 'none', color: '#29231f', snout: 0.9, hump: true } }
+    ];
+
+    function visitorsFor(s, night) {
+        const region = regionOf(s);
+        const ft = s && s.elevation || 6000;
+        const month = new Date().getMonth() + 1;
+        return VISITORS.filter(v => v.where.includes(region) && (!v.states || !s || v.states.includes(s.state)) && ft >= v.ft[0] && ft <= v.ft[1] &&
+            (!v.months || v.months.includes(month)) &&
+            // birds keep to the day
+            !(night && ['fly', 'glide', 'flock', 'strut'].includes(v.kind)));
+    }
+
+    function pickVisitor(list) {
+        const total = list.reduce((a, v) => a + v.w, 0);
+        let r = Math.random() * total;
+        for (const v of list) { r -= v.w; if (r <= 0) return v; }
+        return list[list.length - 1];
+    }
+
+    // Colors, a little darker and bluer at night
+    let nightNow = false;
+    function C(hex) {
+        if (!nightNow) return hex;
+        const n = parseInt(hex.slice(1), 16);
+        const mix = (a, b) => Math.round(a * 0.45 + b * 0.55);
+        return `rgb(${mix(n >> 16, 26)},${mix((n >> 8) & 255, 34)},${mix(n & 255, 52)})`;
+    }
+
+    let visitor = null;
+    let visitorTimer = null;
+    const forced = new URLSearchParams(location.search).get('visit');
+
+    function scheduleVisitor(first) {
+        clearTimeout(visitorTimer);
+        if (reduceMotion) return;
+        const wait = forced ? 1500 : first ? 12000 + Math.random() * 18000 : 50000 + Math.random() * 100000;
+        visitorTimer = setTimeout(startVisitor, wait);
+    }
+
+    function startVisitor() {
+        if (document.visibilityState !== 'visible' || !reading || $('scrim').classList.contains('open') || !W) { scheduleVisitor(); return; }
+        const sky = skyColors();
+        nightNow = sky.night;
+        let list = visitorsFor(station, sky.night);
+        if (forced && forced !== 'any') list = VISITORS.filter(v => v.key === forced);
+        if (!list.length) { scheduleVisitor(); return; }
+        const sp = pickVisitor(list);
+        const k = Math.min(1.35, Math.max(0.85, Math.min(W, 700) / 390));
+        const dir = Math.random() < 0.5 ? 1 : -1;
+        const v = { sp, k, dir, t0: null, seed: Math.random() * 1000 };
+        const L = sp.look;
+        const margin = (L.len + (L.tailLen || 0) + 20) * k;
+        const speeds = { walk: 26, trot: 52, bound: 60, hop: 0, scamper: 0, strut: 14, fly: 70, glide: 48, flock: 85, pika: 0 };
+        v.speed = speeds[sp.kind] * k * (0.85 + Math.random() * 0.3);
+        v.travel = W + margin * 2;
+        v.margin = margin;
+        if (['fly', 'glide', 'flock'].includes(sp.kind)) {
+            const surface = snowTopAt(W / 2);
+            const lo = Math.max(250, H * 0.28), hi = Math.min(H * 0.62, surface - 70);
+            v.y = hi > lo ? lo + Math.random() * (hi - lo) : H * 0.42;
+            v.duration = v.travel / v.speed;
+            if (sp.kind === 'flock') v.flock = Array.from({ length: 4 + Math.floor(Math.random() * 4) }, () => ({ dx: Math.random() * 60 - 30, dy: Math.random() * 26 - 13, ph: Math.random() * 6 }));
+        } else if (sp.kind === 'pika') {
+            v.x = W * (0.2 + Math.random() * 0.6);
+            v.duration = 7 + Math.random() * 4;
+        } else if (sp.kind === 'hop' || sp.kind === 'scamper') {
+            // moves in spurts with pauses; plan it ahead
+            const hopLen = (sp.kind === 'hop' ? 30 : 24) * k, hopT = sp.kind === 'hop' ? 0.42 : 0.3;
+            v.hops = [];
+            let x = 0, t = 0;
+            while (x < v.travel) {
+                v.hops.push({ t, x, len: hopLen * (0.8 + Math.random() * 0.4), dur: hopT });
+                x += v.hops[v.hops.length - 1].len;
+                t += hopT + (Math.random() < 0.12 ? 1.5 + Math.random() * 2 : 0.08 + Math.random() * 0.35);
+            }
+            v.duration = t;
+        } else {
+            // walkers stop once on the way, somewhere in the middle, to look around
+            v.stopAt = v.travel * (0.35 + Math.random() * 0.3);
+            v.stopFor = Math.random() < 0.65 ? 1.5 + Math.random() * 3 : 0;
+            v.duration = v.travel / v.speed + v.stopFor;
+        }
+        visitor = v;
+        kick();
+    }
+
+    // Where along its way it is, in px from the edge it came in at
+    function along(v, s) {
+        if (v.hops) {
+            let h = v.hops[0];
+            for (const hop of v.hops) { if (hop.t <= s) h = hop; else break; }
+            const u = Math.min(1, (s - h.t) / h.dur);
+            return { d: h.x + h.len * (u < 1 ? (1 - Math.cos(u * Math.PI)) / 2 : 1), lift: u < 1 ? Math.sin(u * Math.PI) : 0, moving: u < 1, phase: u };
+        }
+        if (v.stopAt != null) {
+            const t1 = v.stopAt / v.speed;
+            if (s < t1) return { d: s * v.speed, moving: true };
+            if (s < t1 + v.stopFor) return { d: v.stopAt, moving: false };
+            return { d: (s - v.stopFor) * v.speed, moving: true };
+        }
+        return { d: s * v.speed, moving: true };
+    }
+
+    function drawVisitor(t) {
+        const v = visitor;
+        if (v.t0 == null) v.t0 = t;
+        const s = (t - v.t0) / 1000;
+        if (s > v.duration) { visitor = null; scheduleVisitor(); return; }
+        const sp = v.sp, L = sp.look, k = v.k;
+        const g = ctx;
+        let x, y, scaleK = k;
+        const pos = sp.kind === 'pika' ? { d: 0, moving: false } : along(v, s);
+        if (sp.kind === 'pika') x = v.x;
+        else x = v.dir > 0 ? -v.margin + pos.d : W + v.margin - pos.d;
+
+        g.save();
+        if (['fly', 'glide', 'flock'].includes(sp.kind)) {
+            y = v.y + Math.sin(s * 0.7 + v.seed) * 9 + Math.sin(s * 1.9 + v.seed) * 3;
+            g.translate(x, y);
+            g.scale(v.dir * k, k);
+            if (sp.kind === 'flock') {
+                for (const b of v.flock) {
+                    g.save();
+                    g.translate(b.dx, b.dy + Math.sin(s * 3 + b.ph) * 4);
+                    // finches flap in bursts and dip between
+                    const burst = Math.sin(s * 2.2 + b.ph) > -0.2;
+                    drawBird(g, L, burst ? s * L.flap + b.ph : 1.2);
+                    g.restore();
+                }
+            } else if (sp.kind === 'glide') {
+                // mostly soaring, a few slow beats now and then
+                const beat = Math.sin(s * 0.35 + v.seed) > 0.8;
+                drawBird(g, L, beat ? s * L.flap * 2 : 0.35, true);
+            } else {
+                drawBird(g, L, s * L.flap + v.seed);
+            }
+            g.restore();
+            caption(v, x, y + 22 * k, s);
+            return;
+        }
+
+        y = snowTopAt(Math.max(0, Math.min(W, x))) + 1.5;
+        g.translate(x, y);
+        g.scale(v.dir * k, k);
+        if (sp.kind === 'pika') {
+            // pops up from the snow or rocks, looks about, ducks back down
+            const up = Math.min(1, s / 0.6, (v.duration - s) / 0.6);
+            g.beginPath();
+            g.rect(-40, -60, 80, 60);
+            g.clip();
+            g.translate(0, (1 - up) * L.len * 1.4);
+            if (Math.sin(s * 1.3 + v.seed) > 0.4) g.scale(-1, 1);
+            drawSitter(g, L);
+            g.restore();
+            caption(v, x, y - L.len * 2.4 * k - 6, s);
+            return;
+        }
+        if (sp.kind === 'strut') {
+            drawStrutter(g, L, pos.moving ? s * 6 : 0);
+        } else {
+            const lift = pos.lift || 0;
+            if (lift) g.translate(0, -lift * (sp.kind === 'hop' ? 12 : 6));
+            const gaitSpeed = { walk: 4.2, trot: 9, bound: 10 }[sp.kind] || 0;
+            let phase = s * gaitSpeed, stride = sp.kind === 'walk' ? 0.42 : 0.6;
+            if (!pos.moving) stride = 0;
+            if (sp.kind === 'hop' || sp.kind === 'scamper') { phase = (pos.phase || 0) * Math.PI * 2; stride = pos.moving ? 0.7 : 0; }
+            const bob = sp.kind === 'bound' && pos.moving ? -Math.abs(Math.sin(phase)) * 4 : 0;
+            drawBeast(g, L, phase, stride, bob, !pos.moving && sp.kind !== 'hop' ? Math.sin(s * 1.6) : 0, sp.kind === 'hop');
+        }
+        g.restore();
+        const tall = (L.leg || 0) + (L.h || 10) + (L.head || 6) + (L.antler ? 16 : 4);
+        caption(v, x, y - tall * k - 8, s);
+    }
+
+    function caption(v, x, y, s) {
+        const a = Math.max(0, Math.min(1, s / 1.2, (v.duration - s) / 1.2)) * 0.6;
+        if (a <= 0) return;
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.font = '12px "Lumios Typewriter", Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = nightNow ? '#dfe6f0' : '#3b4655';
+        ctx.fillText(v.sp.name, Math.max(70, Math.min(W - 70, x)), y);
+        ctx.restore();
+    }
+
+    function ell(g, x, y, rx, ry, rot, color) {
+        g.fillStyle = C(color);
+        g.beginPath();
+        g.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), rot || 0, 0, Math.PI * 2);
+        g.fill();
+    }
+
+    function seasonal(L) {
+        const m = new Date().getMonth() + 1;
+        return L.summer && !WINTER.includes(m) ? L.summer : L.color;
+    }
+
+    // A bird side-on, facing right, wings beating with phase
+    function drawBird(g, L, phase, broad) {
+        const n = L.len;
+        const lift = Math.sin(phase);
+        const span = n * (broad ? 1.15 : 0.9);
+        // far wing
+        g.fillStyle = C(L.wing);
+        g.globalAlpha = 0.7;
+        g.beginPath();
+        g.moveTo(n * 0.12, -n * 0.06);
+        g.quadraticCurveTo(-n * 0.05, -n * 0.1 - lift * span * 0.5, -n * 0.15, -lift * span * 0.75 - n * 0.05);
+        g.quadraticCurveTo(-n * 0.2, -n * 0.05, -n * 0.22, 0);
+        g.fill();
+        g.globalAlpha = 1;
+        // tail
+        g.fillStyle = C(L.tail);
+        g.beginPath();
+        g.moveTo(-n * 0.3, -n * 0.04);
+        if (L.wedge) { g.lineTo(-n * 0.72, -n * 0.12); g.lineTo(-n * 0.8, 0); g.lineTo(-n * 0.72, n * 0.1); }
+        else { g.lineTo(-n * 0.72, -n * 0.08); g.lineTo(-n * 0.72, n * 0.08); }
+        g.closePath();
+        g.fill();
+        // body and head
+        ell(g, 0, 0, n * 0.4, n * 0.14, 0, L.color);
+        ell(g, n * 0.4, -n * 0.05, n * 0.13, n * 0.12, 0, L.head || L.color);
+        if (L.cap) ell(g, n * 0.37, -n * 0.11, n * 0.11, n * 0.06, 0, L.cap);
+        if (L.crest) {
+            g.fillStyle = C(L.head);
+            g.beginPath();
+            g.moveTo(n * 0.36, -n * 0.12); g.lineTo(n * 0.26, -n * 0.32); g.lineTo(n * 0.46, -n * 0.14);
+            g.fill();
+        }
+        g.fillStyle = C(L.turkey ? '#cfb07a' : '#2b2b2b');
+        g.beginPath();
+        g.moveTo(n * 0.5, -n * 0.08); g.lineTo(n * 0.62, -n * 0.03); g.lineTo(n * 0.5, 0);
+        g.fill();
+        // near wing
+        g.fillStyle = C(L.wing);
+        g.beginPath();
+        g.moveTo(n * 0.15, -n * 0.04);
+        g.quadraticCurveTo(n * 0.02, -n * 0.06 - lift * span * 0.55, -n * 0.1, -lift * span * 0.85 - n * 0.02);
+        g.quadraticCurveTo(-n * 0.18, -n * 0.02, -n * 0.2, n * 0.02);
+        g.fill();
+        if (L.patch) {
+            ell(g, -n * 0.05 + 0, -lift * span * 0.35, n * 0.07, n * 0.035, -lift * 0.9, L.patch);
+        }
+    }
+
+    // A walking bird: ptarmigan, turkey
+    function drawStrutter(g, L, phase) {
+        const col = seasonal(L);
+        if (L.light) { g.shadowColor = 'rgba(40,52,66,0.45)'; g.shadowBlur = 2; }
+        g.strokeStyle = C(L.turkey ? '#a8846a' : '#5a4a3a');
+        g.lineWidth = 1.4;
+        for (const off of [0, Math.PI]) {
+            const a = Math.sin(phase + off) * 0.45;
+            g.beginPath();
+            g.moveTo(0, -L.leg);
+            g.lineTo(Math.sin(a) * L.leg, -L.leg + Math.cos(a) * L.leg);
+            g.stroke();
+        }
+        if (L.turkey) {
+            ell(g, -L.len * 0.42, -L.leg - L.h * 0.55, L.len * 0.22, L.h * 0.5, 0.4, '#2f251e');
+        }
+        ell(g, 0, -L.leg - L.h * 0.45, L.len * 0.45, L.h * 0.45, 0, col);
+        const bob = Math.sin(phase * 2) * 1;
+        const hx = L.len * 0.42 + bob, hy = -L.leg - L.h * (L.turkey ? 1.2 : 0.85);
+        if (L.turkey) {
+            g.strokeStyle = C(col); g.lineWidth = 3;
+            g.beginPath(); g.moveTo(L.len * 0.25, -L.leg - L.h * 0.6); g.lineTo(hx, hy); g.stroke();
+        }
+        ell(g, hx, hy, L.len * 0.15, L.len * 0.13, 0, L.turkey ? L.head : col);
+        g.shadowBlur = 0; g.shadowColor = 'transparent';
+        g.fillStyle = C('#1f1f1f');
+        g.beginPath(); g.arc(hx + L.len * 0.05, hy - 1, 0.9, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.moveTo(hx + L.len * 0.12, hy - 1); g.lineTo(hx + L.len * 0.24, hy + 0.5); g.lineTo(hx + L.len * 0.12, hy + 1.5); g.fill();
+    }
+
+    // A pika or marmot sitting up
+    function drawSitter(g, L) {
+        const n = L.len;
+        ell(g, 0, -n * 0.55, n * 0.6, n * 0.55, 0, L.color);
+        if (L.belly) ell(g, n * 0.22, -n * 0.45, n * 0.25, n * 0.35, 0, L.belly);
+        ell(g, n * 0.28, -n * 1.12, n * 0.4, n * 0.34, 0, L.color);
+        if (L.collar) ell(g, n * 0.18, -n * 0.82, n * 0.3, n * 0.1, 0, L.collar);
+        ell(g, n * 0.12, -n * 1.4, n * 0.16, n * 0.14, 0, L.color);
+        ell(g, n * 0.12, -n * 1.4, n * 0.08, n * 0.07, 0, '#d8cbbb');
+        g.fillStyle = C('#151515');
+        g.beginPath(); g.arc(n * 0.42, -n * 1.18, Math.max(0.8, n * 0.07), 0, Math.PI * 2); g.fill();
+    }
+
+    // A four-footed animal side-on, facing right, feet at y=0
+    function drawBeast(g, L, phase, stride, bob, look, hopper) {
+        const col = seasonal(L);
+        const { len, h, leg } = L;
+        const top = -leg + bob;          // where the legs meet the body
+        const by = top - h * 0.35;      // body center
+        g.lineCap = 'round';
+        if (L.light) { g.shadowColor = 'rgba(40,52,66,0.45)'; g.shadowBlur = 2; }
+
+        const legW = Math.max(1.6, h * (L.len > 40 ? 0.2 : 0.3));
+        const drawLeg = (x0, a, color, far) => {
+            g.strokeStyle = C(color);
+            g.globalAlpha = far ? 0.75 : 1;
+            g.lineWidth = legW;
+            const knee = { x: x0 + Math.sin(a) * leg * 0.5, y: top + Math.cos(a) * leg * 0.5 };
+            const foot = { x: x0 + Math.sin(a * 1.2) * leg, y: top + Math.cos(a) * leg };
+            g.beginPath(); g.moveTo(x0, top); g.lineTo(knee.x, knee.y); g.lineTo(foot.x, Math.min(0, foot.y)); g.stroke();
+            if (L.socks) { g.strokeStyle = C(L.socks); g.beginPath(); g.moveTo(knee.x, knee.y); g.lineTo(foot.x, Math.min(0, foot.y)); g.stroke(); }
+            g.globalAlpha = 1;
+        };
+        const fx = len * 0.32, bx = -len * 0.3;
+        if (hopper) {
+            // a hare: big hind feet tucked under, front paws forward
+            ell(g, bx + len * 0.05, -2, len * 0.32, 2.4, 0, col);
+            ell(g, fx * 0.9, -1.5, len * 0.12, 1.6, 0, col);
+        } else {
+            drawLeg(fx, Math.sin(phase + Math.PI) * stride, col, true);
+            drawLeg(bx, Math.sin(phase) * stride, col, true);
+        }
+
+        // tail
+        const tx = -len * 0.5, ty = by - h * 0.15;
+        if (L.tail === 'bushy') {
+            const tl = L.tailLen;
+            ell(g, tx - tl * 0.45, ty + h * 0.25, tl * 0.55, h * 0.3, 0.35 + Math.sin(phase) * 0.05, col);
+            if (L.tailTip) ell(g, tx - tl * 0.92, ty + h * 0.48, tl * 0.14, h * 0.2, 0.35, L.tailTip);
+        } else if (L.tail === 'squirrel') {
+            const tl = L.tailLen;
+            ell(g, tx - tl * 0.25, ty - tl * 0.45, tl * 0.32, tl * 0.55, -0.35, col);
+        } else if (L.tail === 'short' || L.tail === 'bob' || L.tail === 'puff') {
+            ell(g, tx + 1, ty - (L.tail === 'puff' ? 0 : 1), h * 0.22, h * 0.15, -0.5, L.tail === 'puff' ? '#ffffff' : col);
+        }
+
+        // body
+        if (L.rump) ell(g, -len * 0.3, by, len * 0.22, h * 0.48, 0, L.rump);
+        ell(g, 0, by, len * 0.5, h * 0.5, 0, col);
+        if (L.rump) ell(g, -len * 0.36, by - h * 0.05, len * 0.13, h * 0.38, 0, L.rump);
+        if (L.hump) ell(g, len * 0.18, by - h * 0.32, len * 0.22, h * 0.32, 0, col);
+        if (L.stripe) ell(g, -len * 0.05, by - h * 0.05, len * 0.38, h * 0.16, 0, L.stripe);
+        if (L.belly) ell(g, len * 0.05, by + h * 0.28, len * 0.32, h * 0.18, 0, L.belly);
+
+        // near legs over the body
+        if (!hopper) {
+            drawLeg(fx + 2, Math.sin(phase) * stride, col, false);
+            drawLeg(bx - 2, Math.sin(phase + Math.PI) * stride, col, false);
+        }
+
+        // neck and head
+        const neck = L.neck || 0;
+        const headR = L.head;
+        const hx = len * 0.5 + headR * 0.35 + (hopper ? -headR * 0.4 : 0);
+        const hy = by - h * 0.25 - neck * h * 0.95 + (L.ear === 'pt' && !neck ? -h * 0.1 : 0) + look * 0.8;
+        if (neck) {
+            g.strokeStyle = C(L.mane || col);
+            g.lineWidth = h * 0.62;
+            g.beginPath(); g.moveTo(len * 0.33, by - h * 0.05); g.lineTo(hx - headR * 0.25, hy + headR * 0.15); g.stroke();
+        }
+        if (L.bib) ell(g, len * 0.44, by + h * 0.05, h * 0.32, h * 0.38, 0, L.bib);
+        const tilt = (look || 0) * 0.15;
+        g.save();
+        g.translate(hx, hy);
+        g.rotate(tilt);
+        // ears behind the head
+        const eL = L.earLen || 0;
+        if (L.ear === 'pt' || L.ear === 'tuft') {
+            g.fillStyle = C(col);
+            g.beginPath(); g.moveTo(-headR * 0.45, -headR * 0.2); g.lineTo(-headR * 0.25, -headR * 0.45 - eL); g.lineTo(headR * 0.05, -headR * 0.3); g.fill();
+            if (L.ear === 'tuft') { g.strokeStyle = C('#1a1a1a'); g.lineWidth = 1; g.beginPath(); g.moveTo(-headR * 0.25, -headR * 0.45 - eL); g.lineTo(-headR * 0.25, -headR * 0.45 - eL - 3); g.stroke(); }
+        } else if (L.ear === 'long') {
+            ell(g, -headR * 0.55, -headR * 0.45 - eL * 0.45, headR * 0.22, eL * 0.55, -0.35, col);
+            ell(g, -headR * 0.75, -headR * 0.45 - eL * 0.9, headR * 0.12, eL * 0.12, -0.35, L.tips);
+        } else if (L.ear === 'deer') {
+            ell(g, -headR * 0.5, -headR * 0.55, eL * 0.55, headR * 0.2, -0.6, col);
+        } else if (L.ear === 'round') {
+            ell(g, -headR * 0.35, -headR * 0.45, headR * 0.22, headR * 0.2, 0, col);
+        }
+        // antlers and horns
+        const m = new Date().getMonth() + 1;
+        const antlers = L.antler && !(L.antler === 'moose' ? [1, 2, 3, 4, 5] : [2, 3, 4, 5]).includes(m) && visitor && visitor.seed % 2 > 0.8;
+        g.strokeStyle = C('#cdb99a');
+        g.lineWidth = 1.5;
+        if (antlers && L.antler === 'elk') {
+            g.beginPath();
+            g.moveTo(-headR * 0.2, -headR * 0.4);
+            g.quadraticCurveTo(-headR * 1.4, -headR * 2.2, -headR * 2.6, -headR * 2.6);
+            for (const u of [0.3, 0.55, 0.8]) {
+                const ax = -headR * 0.2 - headR * 2.4 * u, ay = -headR * 0.4 - headR * 2.2 * u;
+                g.moveTo(ax, ay); g.lineTo(ax + headR * 0.6, ay - headR * 0.5);
+            }
+            g.stroke();
+        } else if (antlers && L.antler === 'deer') {
+            g.beginPath();
+            g.moveTo(-headR * 0.1, -headR * 0.4);
+            g.quadraticCurveTo(headR * 0.2, -headR * 1.6, headR * 0.9, -headR * 1.5);
+            g.moveTo(headR * 0.1, -headR * 1.1); g.lineTo(headR * 0.2, -headR * 1.8);
+            g.stroke();
+        } else if (antlers && L.antler === 'moose') {
+            g.fillStyle = C('#cdb99a');
+            g.beginPath();
+            g.moveTo(-headR * 0.1, -headR * 0.4);
+            g.quadraticCurveTo(-headR * 0.6, -headR * 1.0, -headR * 1.4, -headR * 1.1);
+            g.lineTo(-headR * 1.2, -headR * 1.5); g.lineTo(-headR * 0.8, -headR * 1.3); g.lineTo(-headR * 0.5, -headR * 1.6); g.lineTo(-headR * 0.2, -headR * 1.1);
+            g.closePath(); g.fill();
+        }
+        if (L.horns) {
+            g.strokeStyle = C('#1c1c1c'); g.lineWidth = 1.6;
+            g.beginPath(); g.moveTo(-headR * 0.1, -headR * 0.45); g.quadraticCurveTo(-headR * 0.3, -headR * 1.2, -headR * 0.8, -headR * 1.25); g.stroke();
+        }
+        // head and muzzle
+        ell(g, 0, 0, headR * 0.6, headR * 0.48, 0, col);
+        const sn = L.snout || 0.8;
+        ell(g, headR * 0.5 * sn, headR * 0.18, headR * 0.42 * sn, headR * 0.26, 0.15, col);
+        if (L.beard) ell(g, headR * 0.35, headR * 0.6, headR * 0.15, headR * 0.3, 0.3, col);
+        g.shadowBlur = 0; g.shadowColor = 'transparent';
+        g.fillStyle = C('#121212');
+        g.beginPath(); g.arc(headR * 0.18, -headR * 0.1, Math.max(0.8, headR * 0.08), 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.arc(headR * 0.5 * sn + headR * 0.4 * sn, headR * 0.1, Math.max(0.6, headR * 0.07), 0, Math.PI * 2); g.fill();
+        g.restore();
+        g.shadowBlur = 0; g.shadowColor = 'transparent';
     }
 
     // ---------- details sheet ----------
@@ -1041,6 +1557,8 @@
     async function choose(triplet) {
         if (location.hash.slice(1) !== triplet) history.replaceState(null, '', '#' + triplet);
         store.set('snowpack-station', triplet);
+        visitor = null;
+        scheduleVisitor(true);
         await load(triplet);
     }
 
@@ -1141,6 +1659,9 @@
         if (Date.now() - lastCheck > 3600000) { lastCheck = Date.now(); load(station.triplet, true); }
     });
     setInterval(() => { if (document.visibilityState === 'visible') paint(); }, 15 * 60000);
+
+    scheduleVisitor(true);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && visitor) kick(); });
 
     const startAt = stationFromHash() || store.get('snowpack-station') || DEFAULT_STATION;
     load(startAt);

@@ -8,6 +8,7 @@ Snow piles up the screen to this winter's depth at a mountain snow station, with
 - Tap the snow for the details: snow water against its median, the deepest it's been this winter and on record, and a chart of this winter against the usual.
 - The faint layers in the snow are this winter's storms.
 - The sky follows the time of day.
+- Now and then a bird or animal of that station's mountains passes by, picked by region, elevation and season: a Clark's nutcracker or Canada jay, a snowshoe hare, a marten, a fox, elk, a pika popping up in summer. It's rare on purpose. Add `?visit=any` to the link to call one up sooner.
 - To link straight to a station, add its number, state and network: `mgilvryallen.github.io/snow/#341:OR:SNTL`.
 
 ## Put it on your phone
