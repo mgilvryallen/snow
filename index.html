@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Snowpack</title>
+    <meta name="description" content="Snow piles up the screen to this winter's depth at a mountain snow station, with a faint line where it usually sits on this date. Pick any SNOTEL station in the West, and tap for snow water, the season so far and the record.">
+    <meta name="theme-color" content="#dfe6ec">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Snowpack">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icons/icon-192.png?v=1" type="image/png" sizes="192x192">
+    <link rel="icon" href="icons/icon.svg?v=1" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icons/icon-180.png?v=1">
+    <style>
+        @font-face {
+            font-family: 'Rug Pull';
+            src: url('fonts/TAYRugPull.otf') format('opentype');
+            font-display: swap;
+        }
+
+        @font-face {
+            font-family: 'Lumios Typewriter';
+            src: url('fonts/LumiosTypewriter-Old.ttf') format('truetype');
+            font-display: swap;
+        }
+
+        :root {
+            --ink: #2b3440;
+            --soft: #5b6878;
+            --paper: #f6f8fa;
+            --line: rgba(43, 52, 64, 0.16);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            height: 100%;
+            overflow: hidden;
+            background: #dfe6ec;
+        }
+
+        body {
+            font-family: 'Lumios Typewriter', Georgia, serif;
+            color: var(--ink);
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        /* At night the sky goes dark, so the words over it go light */
+        body.night {
+            --ink: #e9eef4;
+            --soft: #a9b6c6;
+        }
+
+        canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .reading {
+            position: fixed;
+            top: calc(26px + env(safe-area-inset-top));
+            left: calc(24px + env(safe-area-inset-left));
+            right: calc(24px + env(safe-area-inset-right));
+            pointer-events: none;
+            transition: opacity 1.2s ease;
+        }
+
+        .station {
+            pointer-events: auto;
+            display: inline-block;
+            font-size: 15px;
+            letter-spacing: 0.02em;
+            color: var(--soft);
+            background: none;
+            border: 0;
+            font-family: inherit;
+            padding: 6px 0;
+            cursor: pointer;
+        }
+
+        .station::after {
+            content: ' ›';
+            opacity: 0.6;
+        }
+
+        .depth {
+            font-family: 'Rug Pull', Georgia, serif;
+            font-weight: normal;
+            font-size: clamp(64px, 22vw, 120px);
+            line-height: 0.95;
+            margin-top: 2px;
+        }
+
+        .depth small {
+            font-size: 0.3em;
+            margin-left: 0.12em;
+            color: var(--soft);
+        }
+
+        .note {
+            margin-top: 10px;
+            font-size: 15px;
+            line-height: 1.45;
+            color: var(--soft);
+            max-width: 22em;
+            text-wrap: pretty;
+        }
+
+        .normal-label {
+            position: fixed;
+            right: calc(18px + env(safe-area-inset-right));
+            font-size: 12px;
+            color: var(--soft);
+            pointer-events: none;
+            transform: translateY(-140%);
+            transition: opacity 1.2s ease;
+            opacity: 0;
+        }
+
+        .loading .reading, .loading .normal-label {
+            opacity: 0;
+        }
+
+        /* Sheets: the station picker and the details */
+        .sheet {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            max-height: 86vh;
+            max-height: 86dvh;
+            background: var(--paper);
+            color: #2b3440;
+            border-radius: 18px 18px 0 0;
+            box-shadow: 0 -8px 40px rgba(20, 30, 45, 0.18);
+            transform: translateY(105%);
+            transition: transform 0.35s ease;
+            display: flex;
+            flex-direction: column;
+            padding-bottom: env(safe-area-inset-bottom);
+            z-index: 5;
+            max-width: 640px;
+            margin: 0 auto;
+        }
+
+        .sheet.open {
+            transform: none;
+        }
+
+        .sheet-head {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 16px 18px 10px;
+        }
+
+        .sheet-head h2 {
+            flex: 1;
+            font-family: 'Rug Pull', Georgia, serif;
+            font-weight: normal;
+            font-size: 24px;
+            color: #2b3440;
+        }
+
+        .close {
+            border: 0;
+            background: none;
+            font: inherit;
+            font-size: 15px;
+            color: #5b6878;
+            padding: 10px 4px 10px 12px;
+            cursor: pointer;
+        }
+
+        .sheet-body {
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 0 18px 22px;
+            -webkit-user-select: text;
+            user-select: text;
+        }
+
+        .search-row {
+            display: flex;
+            gap: 8px;
+            padding: 0 18px 10px;
+        }
+
+        .search-row input {
+            flex: 1;
+            font: inherit;
+            font-size: 16px;
+            padding: 10px 12px;
+            border: 1px solid #c9d2dc;
+            border-radius: 10px;
+            background: #fff;
+            color: #2b3440;
+        }
+
+        .btn {
+            font: inherit;
+            font-size: 15px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            border: 1px solid #c9d2dc;
+            background: #fff;
+            color: #2b3440;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .list button {
+            display: flex;
+            width: 100%;
+            align-items: baseline;
+            gap: 10px;
+            text-align: left;
+            font: inherit;
+            font-size: 16px;
+            color: #2b3440;
+            background: none;
+            border: 0;
+            border-bottom: 1px solid #e3e8ee;
+            padding: 12px 2px;
+            cursor: pointer;
+        }
+
+        .list button.current {
+            font-weight: bold;
+        }
+
+        .list .name {
+            flex: 1;
+        }
+
+        .list .meta {
+            font-size: 13px;
+            color: #5b6878;
+            white-space: nowrap;
+        }
+
+        .hint {
+            font-size: 13px;
+            color: #5b6878;
+            padding: 10px 2px;
+        }
+
+        .facts {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 8px 16px;
+            font-size: 15px;
+            margin-bottom: 18px;
+        }
+
+        .facts dt {
+            color: #5b6878;
+        }
+
+        .facts dd {
+            text-align: right;
+        }
+
+        .chart {
+            width: 100%;
+            height: 170px;
+            display: block;
+            margin: 4px 0 6px;
+        }
+
+        .key {
+            font-size: 13px;
+            color: #5b6878;
+            margin-bottom: 18px;
+        }
+
+        .key span {
+            display: inline-block;
+            width: 18px;
+            height: 0;
+            vertical-align: middle;
+            margin: 0 5px 0 0;
+        }
+
+        .about {
+            font-size: 13px;
+            line-height: 1.5;
+            color: #5b6878;
+            margin-bottom: 16px;
+        }
+
+        .about a {
+            color: inherit;
+        }
+
+        .sheet-foot {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .scrim {
+            position: fixed;
+            inset: 0;
+            background: rgba(20, 30, 45, 0.18);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.35s ease;
+            z-index: 4;
+        }
+
+        .scrim.open {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .sheet, .scrim, .reading { transition: none; }
+        }
+    </style>
+</head>
+<body class="loading">
+    <canvas id="scene" aria-hidden="true"></canvas>
+
+    <div class="reading" id="reading">
+        <button class="station" id="stationBtn" aria-label="Change snow station">Snowpack</button>
+        <div class="depth" id="depth" aria-live="polite"></div>
+        <p class="note" id="note"></p>
+    </div>
+    <div class="normal-label" id="normalLabel">usual for today</div>
+
+    <div class="scrim" id="scrim"></div>
+
+    <section class="sheet" id="picker" aria-label="Choose a snow station">
+        <div class="sheet-head">
+            <h2>Snow stations</h2>
+            <button class="close" data-close>Done</button>
+        </div>
+        <div class="search-row">
+            <input id="search" type="search" placeholder="Search by name or state" autocomplete="off" spellcheck="false">
+            <button class="btn" id="nearMe">Near me</button>
+        </div>
+        <div class="sheet-body">
+            <div class="list" id="list"></div>
+        </div>
+    </section>
+
+    <section class="sheet" id="details" aria-label="Details">
+        <div class="sheet-head">
+            <h2 id="detailTitle">Details</h2>
+            <button class="close" data-close>Done</button>
+        </div>
+        <div class="sheet-body">
+            <dl class="facts" id="facts"></dl>
+            <svg class="chart" id="chart" role="img" aria-label="This winter's snow depth against the usual"></svg>
+            <p class="key"><span style="border-top: 2px solid #2b3440"></span>this winter &nbsp; <span style="border-top: 2px dashed #8a99ab"></span>usual (median)</p>
+            <p class="about" id="about"></p>
+            <div class="sheet-foot">
+                <button class="btn" id="changeStation">Change station</button>
+                <button class="btn" id="refresh">Check for new data</button>
+            </div>
+        </div>
+    </section>
+
+<script>
+{
+    // Data from the USDA NRCS Air and Water Database, which answers browsers directly (no key, CORS allowed)
+    const API = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1';
+    // Big Red Mountain, the SNOTEL site on the Siskiyou crest a few miles west of Mount Ashland (there's none on Mt. Ashland itself)
+    const DEFAULT_STATION = '341:OR:SNTL';
+    const DEFAULT_NAME = 'Big Red Mountain';
+
+    const $ = id => document.getElementById(id);
+    const canvas = $('scene');
+    const ctx = canvas.getContext('2d');
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // ---------- small helpers ----------
+
+    const store = {
+        get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } },
+        set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* full or blocked: carry on */ } }
+    };
+
+    // Local calendar dates, never UTC
+    const pad = n => String(n).padStart(2, '0');
+    const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const parseYmd = s => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+    const monthDay = s => s.slice(5, 10);
+    const niceDate = s => parseYmd(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+    // The snow year runs October 1 to September 30
+    const waterYearStart = d => new Date(d.getMonth() >= 9 ? d.getFullYear() : d.getFullYear() - 1, 9, 1);
+    // Day of the snow year, Oct 1 = 0, ignoring Feb 29 so years line up
+    const wyDay = s => {
+        const md = monthDay(s);
+        if (md === '02-29') return wyDay(s.slice(0, 5) + '02-28');
+        const d = parseYmd(s);
+        const base = new Date(2001, 9, 1); // a year with no leap day inside it
+        const same = new Date(d.getMonth() >= 9 ? 2001 : 2002, d.getMonth(), d.getDate());
+        return Math.round((same - base) / 86400000);
+    };
+
+    const median = arr => {
+        const a = arr.filter(v => v != null && isFinite(v)).sort((x, y) => x - y);
+        if (!a.length) return null;
+        const m = Math.floor(a.length / 2);
+        return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+    };
+
+    const milesBetween = (a, b) => {
+        const r = Math.PI / 180;
+        const dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+        const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+        return 3958.8 * 2 * Math.asin(Math.sqrt(h));
+    };
+
+    async function getJSON(url) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 25000);
+        try {
+            const res = await fetch(url, { signal: ctrl.signal });
+            if (!res.ok) throw new Error('The snow data server answered ' + res.status);
+            return await res.json();
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    // ---------- the data ----------
+
+    let stations = null;        // all active SNOTEL sites
+    let stationsFailed = false;
+    let station = null;         // { triplet, name, state, elevation, lat, lon }
+    let reading = null;         // what's drawn
+
+    function stationFromHash() {
+        const h = decodeURIComponent(location.hash.slice(1));
+        return /^\d+:[A-Za-z]{2}:SNTL$/.test(h) ? h.toUpperCase() : null;
+    }
+
+    async function loadStations() {
+        const cached = store.get('snowpack-stations');
+        if (cached && Date.now() - cached.at < 30 * 86400000) return cached.list;
+        const raw = await getJSON(`${API}/stations?stationTriplets=*:*:SNTL&returnForecastPointMetadata=false&returnReservoirMetadata=false&returnStationElements=false&activeOnly=true`);
+        const list = raw.map(s => ({
+            triplet: s.stationTriplet,
+            name: s.name,
+            state: s.stateCode || s.stationTriplet.split(':')[1],
+            county: s.countyName || '',
+            elevation: s.elevation,
+            lat: s.latitude,
+            lon: s.longitude
+        })).filter(s => s.lat != null && s.lon != null);
+        store.set('snowpack-stations', { at: Date.now(), list });
+        return list;
+    }
+
+    // Past winters' depths at this station, used for the usual line. Only changes once a year.
+    async function loadHistory(triplet, wyStartStr) {
+        const key = 'snowpack-history-' + triplet;
+        const cached = store.get(key);
+        if (cached && cached.wy === wyStartStr) return cached;
+        const end = new Date(parseYmd(wyStartStr).getTime() - 86400000);
+        const raw = await getJSON(`${API}/data?stationTriplets=${triplet}&elements=SNWD&duration=DAILY&beginDate=1980-10-01&endDate=${ymd(end)}`);
+        const values = (raw[0] && raw[0].data[0] && raw[0].data[0].values) || [];
+
+        // Group by day of the snow year, one value per past winter
+        const byDay = Array.from({ length: 365 }, () => []);
+        const winters = new Set();
+        let record = 0, recordDate = null;
+        for (const v of values) {
+            if (v.value == null || v.value < 0 || v.value > 600) continue;
+            const day = wyDay(v.date);
+            if (day < 0 || day > 364) continue;
+            byDay[day].push(v.value);
+            const d = parseYmd(v.date);
+            winters.add(d.getMonth() >= 9 ? d.getFullYear() + 1 : d.getFullYear());
+            if (v.value > record) { record = v.value; recordDate = v.date; }
+        }
+        // Median for each day, smoothed over a week so one odd reading doesn't jolt the line
+        const raw7 = byDay.map(list => list.length >= 5 ? median(list) : null);
+        const curve = raw7.map((_, i) => {
+            const near = [];
+            for (let k = -3; k <= 3; k++) { const v = raw7[(i + k + 365) % 365]; if (v != null) near.push(v); }
+            return near.length ? near.reduce((a, b) => a + b, 0) / near.length : null;
+        });
+        const years = [...winters].sort();
+        const out = {
+            wy: wyStartStr,
+            curve: curve.map(v => v == null ? null : Math.round(v * 10) / 10),
+            record, recordDate,
+            first: years[0] || null,
+            last: years[years.length - 1] || null,
+            count: years.length
+        };
+        store.set(key, out);
+        return out;
+    }
+
+    // This winter so far: depth, plus snow water with its 1991-2020 median
+    async function loadSeason(triplet, wyStartStr, todayStr) {
+        const raw = await getJSON(`${API}/data?stationTriplets=${triplet}&elements=SNWD,WTEQ&duration=DAILY&beginDate=${wyStartStr}&endDate=${todayStr}&centralTendencyType=MEDIAN`);
+        const series = {};
+        for (const block of (raw[0] && raw[0].data) || []) series[block.stationElement.elementCode] = block;
+        const depth = ((series.SNWD && series.SNWD.values) || []).filter(v => v.value != null && v.value >= 0 && v.value < 600);
+        const swe = ((series.WTEQ && series.WTEQ.values) || []).filter(v => v.value != null);
+        const timing = series.WTEQ && series.WTEQ.timingCentralTendencies;
+        return { depth, swe, timing, at: Date.now() };
+    }
+
+    function buildReading(season, history) {
+        const depth = season.depth;
+        if (!depth.length) return null;
+        const last = depth[depth.length - 1];
+        const prev = depth.length > 1 ? depth[depth.length - 2] : null;
+        const day = wyDay(last.date);
+
+        let normal = history && history.count >= 5 ? history.curve[day] : null;
+        let normalHow = 'history';
+        const lastSwe = season.swe.length ? season.swe[season.swe.length - 1] : null;
+        // Too few past winters of depth readings: estimate the usual depth from snow water instead
+        if (normal == null && lastSwe && lastSwe.median > 0 && lastSwe.value > 0 && last.value > 0) {
+            normal = last.value * lastSwe.median / lastSwe.value;
+            normalHow = 'swe';
+        }
+
+        // Storms this winter: each rise in depth of 2 in or more, used for the faint layers in the snow
+        const storms = [];
+        for (let i = 1; i < depth.length; i++) {
+            const rise = depth[i].value - depth[i - 1].value;
+            if (rise >= 2) storms.push(rise);
+        }
+        const peak = depth.reduce((a, v) => v.value > a.value ? v : a, depth[0]);
+
+        return {
+            depth: last.value,
+            date: last.date,
+            fresh: prev ? Math.max(0, last.value - prev.value) : 0,
+            normal: normal == null ? null : Math.round(normal),
+            normalHow,
+            swe: lastSwe,
+            peak,
+            storms,
+            season: depth,
+            history,
+            timing: season.timing
+        };
+    }
+
+    // ---------- words ----------
+
+    function describe(r) {
+        const when = r.date === ymd(new Date()) ? 'today' : niceDate(r.date);
+        if (r.normal == null || r.normal < 1) {
+            if (r.depth === 0) return `No snow on the ground ${when === 'today' ? 'today' : 'on ' + when}.`;
+            return `On the ground ${when === 'today' ? 'today' : 'as of ' + when}.`;
+        }
+        const pct = Math.round(100 * r.depth / r.normal);
+        const usual = `${r.normal} in`;
+        if (r.depth === 0) return `No snow on the ground yet. Usually ${usual} by ${niceDate(r.date)}.`;
+        let feel;
+        if (pct >= 150) feel = 'Well above';
+        else if (pct >= 115) feel = 'Above';
+        else if (pct >= 87) feel = 'About';
+        else if (pct >= 50) feel = 'Below';
+        else feel = 'Well below';
+        const asOf = when === 'today' ? '' : ` As of ${when}.`;
+        return feel === 'About'
+            ? `About the usual ${usual} for this date.${asOf}`
+            : `${feel} the usual ${usual} for this date, ${pct}% of it.${asOf}`;
+    }
+
+    function renderText() {
+        const btn = $('stationBtn');
+        btn.textContent = station ? station.name : DEFAULT_NAME;
+        if (!reading) return;
+        $('depth').innerHTML = '';
+        const num = document.createTextNode(String(reading.depth));
+        const unit = document.createElement('small');
+        unit.textContent = 'in';
+        $('depth').append(num, unit);
+        let note = describe(reading);
+        if (reading.fresh >= 1) note += ` ${reading.fresh} in new since the day before.`;
+        $('note').textContent = note;
+    }
+
+    // ---------- the picture ----------
+
+    let W = 0, H = 0, dpr = 1;
+    let scene = null; // the still parts, drawn once per change
+    const flakes = [];
+    let snowTopAt = () => H; // y of the snow surface at x
+
+    function skyColors() {
+        const h = new Date().getHours() + new Date().getMinutes() / 60;
+        // Night, first light, day, last light
+        if (h < 5.5 || h >= 19.5) return { top: '#151d2b', bottom: '#33415a', night: true, snow: ['#c9d3e2', '#8796ae'] };
+        if (h < 7.5) return { top: '#56688a', bottom: '#e8c9b6', night: false, snow: ['#f4f1f2', '#b8c1d2'] };
+        if (h >= 17) return { top: '#4c5d80', bottom: '#dcb7a6', night: false, snow: ['#f3eff1', '#b4bdcf'] };
+        return { top: '#b9c8d6', bottom: '#eef2f5', night: false, snow: ['#ffffff', '#c8d3df'] };
+    }
+
+    function drawScene() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = window.innerWidth;
+        H = window.innerHeight;
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+
+        scene = document.createElement('canvas');
+        scene.width = canvas.width;
+        scene.height = canvas.height;
+        const g = scene.getContext('2d');
+        g.scale(dpr, dpr);
+
+        const sky = skyColors();
+        document.body.classList.toggle('night', sky.night);
+        document.querySelector('meta[name="theme-color"]').content = sky.top;
+
+        const grad = g.createLinearGradient(0, 0, 0, H);
+        grad.addColorStop(0, sky.top);
+        grad.addColorStop(1, sky.bottom);
+        g.fillStyle = grad;
+        g.fillRect(0, 0, W, H);
+
+        // Ground under everything, so no snow still reads as a place
+        const groundH = 10;
+        g.fillStyle = sky.night ? '#2a2a2c' : '#6d6253';
+        g.fillRect(0, H - groundH, W, groundH);
+
+        if (!reading) { snowTopAt = () => H - groundH; return; }
+
+        // Scale: the station's record depth sits about three quarters up the screen
+        const r = reading;
+        const top = Math.max(r.history && r.history.record || 0, r.depth, r.normal || 0, r.peak.value, 24);
+        const usable = (H - groundH) * 0.74;
+        const perInch = usable / top;
+        const base = H - groundH;
+        const snowH = r.depth * perInch;
+
+        // A soft drift along the top: a few slow waves, more rolling the deeper it is
+        const amp = Math.min(10, 1.5 + snowH * 0.04);
+        const wave = x => amp * (0.55 * Math.sin(x / W * 5.1 + 0.6) + 0.3 * Math.sin(x / W * 11.7 + 2.1) + 0.15 * Math.sin(x / W * 23 + 4));
+        snowTopAt = x => r.depth > 0 ? base - snowH + wave(x) : base;
+
+        if (r.depth > 0) {
+            const path = new Path2D();
+            path.moveTo(0, base);
+            for (let x = 0; x <= W; x += 4) path.lineTo(x, snowTopAt(x));
+            path.lineTo(W, base);
+            path.closePath();
+
+            const sg = g.createLinearGradient(0, base - snowH - amp, 0, base);
+            sg.addColorStop(0, sky.snow[0]);
+            sg.addColorStop(1, sky.snow[1]);
+            g.fillStyle = sg;
+            g.fill(path);
+
+            // This winter's storms as faint layers, oldest at the bottom
+            const total = r.storms.reduce((a, b) => a + b, 0);
+            if (total > 0 && snowH > 30) {
+                g.save();
+                g.clip(path);
+                g.strokeStyle = sky.night ? 'rgba(255,255,255,0.07)' : 'rgba(90,110,140,0.10)';
+                g.lineWidth = 1;
+                let acc = 0;
+                for (let i = 0; i < r.storms.length - 1; i++) {
+                    acc += r.storms[i];
+                    const y = base - snowH * (acc / total);
+                    if (base - y < 6 || y - (base - snowH) < 6) continue;
+                    g.beginPath();
+                    for (let x = 0; x <= W; x += 6) {
+                        const yy = y + wave(x) * (acc / total) * 0.8 + Math.sin(x / 37 + i) * 1.2;
+                        x === 0 ? g.moveTo(x, yy) : g.lineTo(x, yy);
+                    }
+                    g.stroke();
+                }
+                g.restore();
+            }
+
+            // A thin bright crust on top
+            g.strokeStyle = sky.night ? 'rgba(235,242,255,0.35)' : 'rgba(255,255,255,0.9)';
+            g.lineWidth = 1.5;
+            g.beginPath();
+            for (let x = 0; x <= W; x += 4) x === 0 ? g.moveTo(x, snowTopAt(x)) : g.lineTo(x, snowTopAt(x));
+            g.stroke();
+        }
+
+        // The usual depth for this date, a faint dashed line
+        const label = $('normalLabel');
+        if (r.normal != null && r.normal >= 1) {
+            const y = base - r.normal * perInch;
+            g.save();
+            g.setLineDash([3, 6]);
+            g.strokeStyle = sky.night ? 'rgba(220,230,245,0.45)' : 'rgba(43,52,64,0.38)';
+            g.lineWidth = 1;
+            g.beginPath();
+            g.moveTo(0, Math.round(y) + 0.5);
+            g.lineTo(W, Math.round(y) + 0.5);
+            g.stroke();
+            g.restore();
+            label.style.top = y + 'px';
+            label.textContent = `usual for ${niceDate(r.date)}, ${r.normal} in`;
+            // Keep the label off the big number at the top
+            label.style.opacity = y > 200 ? 1 : 0;
+        } else {
+            label.style.opacity = 0;
+        }
+    }
+
+    // Falling snow, only when it snowed in the last day
+    function seedFlakes() {
+        flakes.length = 0;
+        if (!reading || reduceMotion) return;
+        const n = Math.round(Math.min(90, reading.fresh * 9));
+        for (let i = 0; i < n; i++) flakes.push(newFlake(true));
+    }
+
+    function newFlake(anywhere) {
+        return {
+            x: Math.random() * W,
+            y: anywhere ? Math.random() * H : -10,
+            r: 0.8 + Math.random() * 1.8,
+            v: 0.25 + Math.random() * 0.45,
+            sway: Math.random() * Math.PI * 2
+        };
+    }
+
+    let last = 0;
+    function frame(t) {
+        const dt = Math.min(50, t - (last || t)) / 16.7;
+        last = t;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (scene) ctx.drawImage(scene, 0, 0);
+        if (flakes.length) {
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            for (const f of flakes) {
+                f.y += f.v * dt;
+                f.sway += 0.01 * dt;
+                f.x += Math.sin(f.sway) * 0.25 * dt;
+                if (f.y > snowTopAt(f.x) - 1) Object.assign(f, newFlake(false));
+                ctx.beginPath();
+                ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            requestAnimationFrame(frame);
+        }
+    }
+
+    function paint() {
+        drawScene();
+        seedFlakes();
+        last = 0;
+        requestAnimationFrame(frame);
+    }
+
+    // ---------- details sheet ----------
+
+    function openSheet(id) {
+        closeSheets();
+        $(id).classList.add('open');
+        $('scrim').classList.add('open');
+    }
+
+    function closeSheets() {
+        document.querySelectorAll('.sheet.open').forEach(s => s.classList.remove('open'));
+        $('scrim').classList.remove('open');
+    }
+
+    function fillDetails() {
+        const r = reading;
+        $('detailTitle').textContent = station ? station.name : DEFAULT_NAME;
+        const rows = [];
+        if (station) rows.push(['Elevation', `${Math.round(station.elevation).toLocaleString()} ft`]);
+        if (r) {
+            rows.push(['Snow depth', `${r.depth} in, ${niceDate(r.date)}`]);
+            if (r.normal != null) rows.push([r.normalHow === 'swe' ? 'Usual depth (estimated)' : 'Usual depth', `${r.normal} in`]);
+            if (r.swe) {
+                const pct = r.swe.median > 0 ? `, ${Math.round(100 * r.swe.value / r.swe.median)}% of median` : '';
+                rows.push(['Snow water', `${r.swe.value} in${pct}`]);
+            }
+            rows.push(['Deepest this winter', `${r.peak.value} in, ${niceDate(r.peak.date)}`]);
+            if (r.timing && r.timing.medianPeak) {
+                const p = r.timing.medianPeak;
+                rows.push(['Snow water usually peaks', `${new Date(2001, p.month - 1, p.day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`]);
+            }
+            if (r.history && r.history.record) rows.push(['Deepest on record', `${r.history.record} in, ${parseYmd(r.history.recordDate).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}`]);
+        }
+        const dl = $('facts');
+        dl.innerHTML = '';
+        for (const [k, v] of rows) {
+            const dt = document.createElement('dt'); dt.textContent = k;
+            const dd = document.createElement('dd'); dd.textContent = v;
+            dl.append(dt, dd);
+        }
+        drawChart();
+
+        const h = r && r.history;
+        let about = 'Daily readings from the USDA Natural Resources Conservation Service SNOTEL network, provisional and posted about once a day. ';
+        if (r && r.normalHow === 'history' && h) about += `The usual line is the median depth on each date over ${h.count} winters, ${h.first} to ${h.last}. `;
+        else if (r && r.normalHow === 'swe') about += 'This site has only a few winters of depth readings, so the usual depth is estimated from its snow water against the 1991 to 2020 median. ';
+        if (station) about += `Station ${station.triplet.split(':')[0]}, ${station.county ? station.county + ' County, ' : ''}${station.state}.`;
+        $('about').textContent = about;
+    }
+
+    function drawChart() {
+        const svg = $('chart');
+        const r = reading;
+        svg.innerHTML = '';
+        if (!r) return;
+        const w = svg.clientWidth || 320, h = svg.clientHeight || 170;
+        svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        // October to the end of June covers the snow season
+        const days = 273;
+        const curve = (r.history && r.history.count >= 5) ? r.history.curve.slice(0, days) : [];
+        const maxV = Math.max(12, r.peak.value, ...curve.filter(v => v != null));
+        const pad = { l: 4, r: 4, t: 8, b: 20 };
+        const X = d => pad.l + (w - pad.l - pad.r) * d / (days - 1);
+        const Y = v => pad.t + (h - pad.t - pad.b) * (1 - v / maxV);
+        const ns = 'http://www.w3.org/2000/svg';
+        const el = (name, attrs) => { const e = document.createElementNS(ns, name); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.append(e); return e; };
+
+        el('line', { x1: pad.l, x2: w - pad.r, y1: Y(0), y2: Y(0), stroke: '#c9d2dc' });
+        ['Oct', 'Dec', 'Feb', 'Apr', 'Jun'].forEach((m, i) => {
+            const d = [0, 61, 123, 182, 243][i];
+            const t = el('text', { x: X(d), y: h - 5, 'font-size': 11, fill: '#5b6878', 'text-anchor': i === 0 ? 'start' : 'middle' });
+            t.textContent = m;
+        });
+
+        if (curve.length) {
+            let dPath = '';
+            curve.forEach((v, i) => { if (v != null) dPath += (dPath ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); });
+            el('path', { d: dPath, fill: 'none', stroke: '#8a99ab', 'stroke-width': 1.5, 'stroke-dasharray': '4 4' });
+        }
+        let sPath = '';
+        for (const v of r.season) {
+            const d = wyDay(v.date);
+            if (d < days) sPath += (sPath ? 'L' : 'M') + X(d).toFixed(1) + ' ' + Y(v.value).toFixed(1);
+        }
+        el('path', { d: sPath, fill: 'none', stroke: '#2b3440', 'stroke-width': 2, 'stroke-linejoin': 'round' });
+        const lastDay = wyDay(r.date);
+        if (lastDay < days) el('circle', { cx: X(lastDay), cy: Y(r.depth), r: 3.5, fill: '#2b3440' });
+    }
+
+    // ---------- station picker ----------
+
+    let origin = null; // where distances are measured from
+
+    function renderList() {
+        const list = $('list');
+        list.innerHTML = '';
+        if (!stations) {
+            const p = document.createElement('p');
+            p.className = 'hint';
+            p.textContent = stationsFailed ? 'Couldn’t load the list of stations. It loads when you’re back online.' : 'Loading the list of stations…';
+            list.append(p);
+            return;
+        }
+        const q = $('search').value.trim().toLowerCase();
+        const from = origin || station || { lat: 42.05257, lon: -122.85487 };
+        let rows = stations.map(s => ({ s, mi: milesBetween(from, s) }));
+        if (q) rows = rows.filter(({ s }) => (s.name + ' ' + s.state + ' ' + s.county).toLowerCase().includes(q));
+        rows.sort((a, b) => a.mi - b.mi);
+        for (const { s, mi } of rows.slice(0, 80)) {
+            const b = document.createElement('button');
+            if (station && s.triplet === station.triplet) b.className = 'current';
+            const name = document.createElement('span'); name.className = 'name'; name.textContent = s.name;
+            const meta = document.createElement('span'); meta.className = 'meta';
+            meta.textContent = `${s.state} · ${Math.round(s.elevation).toLocaleString()} ft · ${mi < 1 ? '<1' : Math.round(mi)} mi`;
+            b.append(name, meta);
+            b.addEventListener('click', () => { closeSheets(); choose(s.triplet); });
+            list.append(b);
+        }
+        if (!rows.length) {
+            const p = document.createElement('p');
+            p.className = 'hint';
+            p.textContent = 'No station by that name.';
+            list.append(p);
+        }
+    }
+
+    // ---------- loading ----------
+
+    let loadToken = 0;
+
+    async function choose(triplet) {
+        if (location.hash.slice(1) !== triplet) history.replaceState(null, '', '#' + triplet);
+        store.set('snowpack-station', triplet);
+        await load(triplet);
+    }
+
+    function setStationInfo(triplet) {
+        const found = stations && stations.find(s => s.triplet === triplet);
+        station = found || (station && station.triplet === triplet ? station : null);
+        if (!station && triplet === DEFAULT_STATION) {
+            station = { triplet, name: DEFAULT_NAME, state: 'OR', county: 'Jackson', elevation: 6060, lat: 42.05257, lon: -122.85487 };
+        }
+    }
+
+    async function load(triplet, quiet) {
+        const token = ++loadToken;
+        setStationInfo(triplet);
+        const now = new Date();
+        const wy = ymd(waterYearStart(now));
+        const today = ymd(now);
+        const cacheKey = 'snowpack-season-' + triplet;
+
+        // Draw what we had last time straight away, then bring it up to date
+        const cached = store.get(cacheKey);
+        const cachedHistory = store.get('snowpack-history-' + triplet);
+        if (!quiet) {
+            if (cached && cached.season) {
+                reading = buildReading(cached.season, cachedHistory);
+                document.body.classList.remove('loading');
+            } else {
+                reading = null;
+                document.body.classList.add('loading');
+                $('note').textContent = '';
+            }
+            renderText();
+            paint();
+        }
+
+        try {
+            const [season, hist] = await Promise.all([
+                loadSeason(triplet, wy, today),
+                loadHistory(triplet, wy).catch(() => cachedHistory)
+            ]);
+            if (token !== loadToken) return;
+            store.set(cacheKey, { season });
+            reading = buildReading(season, hist);
+            document.body.classList.remove('loading');
+            if (!reading) {
+                $('depth').textContent = '';
+                $('note').textContent = 'This station has no snow depth readings this winter.';
+            } else {
+                renderText();
+            }
+            paint();
+        } catch (err) {
+            if (token !== loadToken) return;
+            document.body.classList.remove('loading');
+            if (reading) {
+                $('note').textContent = describe(reading) + ' Couldn’t reach the snow data just now, so this is from the last time it loaded.';
+            } else {
+                $('depth').textContent = '';
+                $('note').textContent = 'Couldn’t reach the snow data just now. It loads when you’re back online.';
+            }
+        }
+    }
+
+    // ---------- wiring ----------
+
+    $('stationBtn').addEventListener('click', e => {
+        e.stopPropagation();
+        openSheet('picker');
+        renderList();
+    });
+    $('changeStation').addEventListener('click', () => { openSheet('picker'); renderList(); });
+    $('refresh').addEventListener('click', () => { closeSheets(); if (station) load(station.triplet, true); });
+    $('search').addEventListener('input', renderList);
+    $('nearMe').addEventListener('click', () => {
+        if (!navigator.geolocation) return;
+        $('nearMe').textContent = 'Finding…';
+        navigator.geolocation.getCurrentPosition(
+            pos => { origin = { lat: pos.coords.latitude, lon: pos.coords.longitude }; $('nearMe').textContent = 'Near me'; $('search').value = ''; renderList(); },
+            () => { $('nearMe').textContent = 'Near me'; },
+            { maximumAge: 3600000, timeout: 15000 }
+        );
+    });
+    document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
+    $('scrim').addEventListener('click', closeSheets);
+    canvas.addEventListener('click', () => { if (reading) { fillDetails(); openSheet('details'); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheets(); });
+
+    let resizeTimer;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(paint, 120); });
+    window.addEventListener('hashchange', () => { const t = stationFromHash(); if (t && (!station || t !== station.triplet)) choose(t); });
+
+    // Coming back to the app: new readings land about once a day, and the sky follows the clock
+    let lastCheck = Date.now();
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible' || !station) return;
+        paint();
+        if (Date.now() - lastCheck > 3600000) { lastCheck = Date.now(); load(station.triplet, true); }
+    });
+    setInterval(() => { if (document.visibilityState === 'visible') paint(); }, 15 * 60000);
+
+    const startAt = stationFromHash() || store.get('snowpack-station') || DEFAULT_STATION;
+    load(startAt);
+    loadStations().then(list => {
+        stations = list;
+        if (station) {
+            const found = stations.find(s => s.triplet === station.triplet);
+            if (found) { station = found; renderText(); }
+        }
+        if ($('picker').classList.contains('open')) renderList();
+    }).catch(() => { stationsFailed = true; if ($('picker').classList.contains('open')) renderList(); });
+
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+}
+</script>
+</body>
+</html>

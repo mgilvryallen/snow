@@ -1,0 +1,15 @@
+{
+  "name": "Snowpack",
+  "short_name": "Snowpack",
+  "description": "Snow piles up the screen to this winter's depth at a mountain snow station, with a faint line where it usually sits on this date. Pick any SNOTEL station in the West, and tap for snow water, the season so far and the record.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#dfe6ec",
+  "theme_color": "#dfe6ec",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
