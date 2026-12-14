@@ -931,7 +931,8 @@
         const cached = store.get(cacheKey);
         const cachedHistory = store.get('snowpack-history2-' + triplet);
         if (!quiet) {
-            if (cached && cached.season) {
+            // Only with both pieces, so the usual line doesn't jump once the history arrives
+            if (cached && cached.season && cachedHistory) {
                 reading = buildReading(cached.season, cachedHistory);
                 document.body.classList.remove('loading');
             } else {
