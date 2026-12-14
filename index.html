@@ -474,7 +474,7 @@
 
     // Past winters' depths at this station, used for the usual line. Only changes once a year.
     async function loadHistory(triplet, wyStartStr) {
-        const key = 'snowpack-history-' + triplet;
+        const key = 'snowpack-history2-' + triplet;
         const cached = store.get(key);
         if (cached && cached.wy === wyStartStr) return cached;
         const end = new Date(parseYmd(wyStartStr).getTime() - 86400000);
@@ -491,7 +491,8 @@
             if (day < 0 || day > 364) continue;
             byDay[day].push(v.value);
             const d = parseYmd(v.date);
-            winters.add(d.getMonth() >= 9 ? d.getFullYear() + 1 : d.getFullYear());
+            // A winter counts once it has a January reading, so a record that starts in summer doesn't add one
+            if (d.getMonth() === 0) winters.add(d.getFullYear());
             if (v.value > record) { record = v.value; recordDate = v.date; }
         }
         // Median for each day, smoothed over a week so one odd reading doesn't jolt the line
@@ -928,7 +929,7 @@
 
         // Draw what we had last time straight away, then bring it up to date
         const cached = store.get(cacheKey);
-        const cachedHistory = store.get('snowpack-history-' + triplet);
+        const cachedHistory = store.get('snowpack-history2-' + triplet);
         if (!quiet) {
             if (cached && cached.season) {
                 reading = buildReading(cached.season, cachedHistory);
