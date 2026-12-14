@@ -868,6 +868,66 @@
 
     let origin = null; // where distances are measured from
 
+    // Search: forgiving about spelling, abbreviations and punctuation
+    const SAME = {
+        mt: 'mount', mnt: 'mount', mtn: 'mountain', mtns: 'mountains', pk: 'peak', pks: 'peaks',
+        ck: 'creek', crk: 'creek', cr: 'creek', lk: 'lake', lks: 'lakes', fk: 'fork', frk: 'fork',
+        spg: 'springs', spgs: 'springs', spring: 'springs', cyn: 'canyon', cny: 'canyon', ft: 'fort',
+        st: 'saint', ste: 'sainte', mdw: 'meadow', mdws: 'meadows', meadow: 'meadows', rdg: 'ridge',
+        pt: 'point', pss: 'pass', ps: 'pass', n: 'north', s: 'south', e: 'east', w: 'west',
+        upr: 'upper', lwr: 'lower', jct: 'junction', rd: 'road', hwy: 'highway', smt: 'summit'
+    };
+    const STATES = {
+        AK: 'alaska', AZ: 'arizona', CA: 'california', CO: 'colorado', ID: 'idaho', MT: 'montana',
+        NV: 'nevada', NM: 'new mexico', OR: 'oregon', SD: 'south dakota', UT: 'utah', WA: 'washington', WY: 'wyoming'
+    };
+    // Words that say what kind of place it is, not which one
+    const GENERIC = new Set(['mount', 'mountain', 'mountains', 'peak', 'peaks', 'creek', 'lake', 'lakes', 'the', 'of',
+        'pass', 'ridge', 'summit', 'springs', 'meadows', 'canyon', 'upper', 'lower', 'north', 'south', 'east', 'west',
+        'river', 'butte', 'hill', 'station', 'snotel', 'ski', 'area', 'county', 'near']);
+
+    function words(text) {
+        return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+            .replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean).map(w => SAME[w] || w);
+    }
+
+    function closeEnough(q, w) {
+        if (w.startsWith(q)) return true;
+        if (q.length < 5 || Math.abs(q.length - w.length) > 1) return false;
+        if (q.length === w.length) {
+            // two letters swapped
+            const d = [...q].map((c, k) => c !== w[k] ? k : -1).filter(k => k >= 0);
+            if (d.length === 2 && d[1] === d[0] + 1 && q[d[0]] === w[d[1]] && q[d[1]] === w[d[0]]) return true;
+        }
+        // one letter off (typo, missing or extra letter)
+        let i = 0, j = 0, edits = 0;
+        while (i < q.length && j < w.length) {
+            if (q[i] === w[j]) { i++; j++; continue; }
+            if (++edits > 1) return false;
+            if (q.length > w.length) i++; else if (q.length < w.length) j++; else { i++; j++; }
+        }
+        return edits + (q.length - i) + (w.length - j) <= 1;
+    }
+
+    function searchWords(s) {
+        if (!s.words) s.words = words(`${s.name} ${s.state} ${STATES[s.state] || ''} ${s.county} ${s.county ? 'county' : ''}`);
+        return s.words;
+    }
+
+    // How well a station fits the search: null if it doesn't, higher is better
+    function fit(s, qw) {
+        const hay = searchWords(s);
+        const nameWords = words(s.name);
+        let score = 0;
+        for (const q of qw) {
+            if (hay.some(w => w === q)) score += nameWords.includes(q) ? 3 : 2;
+            else if (hay.some(w => closeEnough(q, w))) score += 1;
+            else if (GENERIC.has(q)) continue; // "mount" alone shouldn't rule a station out
+            else return null;
+        }
+        return score > 0 ? score : null;
+    }
+
     function renderList() {
         const list = $('list');
         list.innerHTML = '';
@@ -878,11 +938,11 @@
             list.append(p);
             return;
         }
-        const q = $('search').value.trim().toLowerCase();
+        const qw = words($('search').value);
         const from = origin || station || { lat: 42.05257, lon: -122.85487 };
-        let rows = stations.map(s => ({ s, mi: milesBetween(from, s) }));
-        if (q) rows = rows.filter(({ s }) => (s.name + ' ' + s.state + ' ' + s.county).toLowerCase().includes(q));
-        rows.sort((a, b) => a.mi - b.mi);
+        let rows = stations.map(s => ({ s, mi: milesBetween(from, s), score: qw.length ? fit(s, qw) : 0 }));
+        if (qw.length) rows = rows.filter(r => r.score != null);
+        rows.sort((a, b) => (b.score - a.score) || (a.mi - b.mi));
         for (const { s, mi } of rows.slice(0, 80)) {
             const b = document.createElement('button');
             if (station && s.triplet === station.triplet) b.className = 'current';
@@ -896,7 +956,7 @@
         if (!rows.length) {
             const p = document.createElement('p');
             p.className = 'hint';
-            p.textContent = 'No station by that name.';
+            p.textContent = 'No station by that name. Try a nearby peak or lake, or Near me.';
             list.append(p);
         }
     }
