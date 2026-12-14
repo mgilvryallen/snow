@@ -122,11 +122,15 @@
             position: fixed;
             right: calc(18px + env(safe-area-inset-right));
             font-size: 12px;
-            color: var(--soft);
+            color: #4a5666;
             pointer-events: none;
             transform: translateY(-140%);
             transition: opacity 1.2s ease;
             opacity: 0;
+        }
+
+        .deep-night .normal-label {
+            color: #a9b6c6;
         }
 
         .loading .reading, .loading .normal-label {
@@ -608,8 +612,8 @@
         const h = new Date().getHours() + new Date().getMinutes() / 60;
         // Night, first light, day, last light
         if (h < 5.5 || h >= 19.5) return { top: '#151d2b', bottom: '#33415a', night: true, snow: ['#c9d3e2', '#8796ae'] };
-        if (h < 7.5) return { top: '#56688a', bottom: '#e8c9b6', night: false, snow: ['#f4f1f2', '#b8c1d2'] };
-        if (h >= 17) return { top: '#4c5d80', bottom: '#dcb7a6', night: false, snow: ['#f3eff1', '#b4bdcf'] };
+        if (h < 7.5) return { top: '#56688a', bottom: '#e8c9b6', night: false, lightText: true, snow: ['#f4f1f2', '#b8c1d2'] };
+        if (h >= 17) return { top: '#4c5d80', bottom: '#dcb7a6', night: false, lightText: true, snow: ['#f3eff1', '#b4bdcf'] };
         return { top: '#b9c8d6', bottom: '#eef2f5', night: false, snow: ['#ffffff', '#c8d3df'] };
     }
 
@@ -627,7 +631,10 @@
         g.scale(dpr, dpr);
 
         const sky = skyColors();
-        document.body.classList.toggle('night', sky.night);
+        // Light words wherever the top of the sky is dark: night, first and last light
+        document.body.classList.toggle('night', sky.night || !!sky.lightText);
+        // Lower down, near the snow, the sky is only dark at night
+        document.body.classList.toggle('deep-night', sky.night);
         document.querySelector('meta[name="theme-color"]').content = sky.top;
 
         const grad = g.createLinearGradient(0, 0, 0, H);
