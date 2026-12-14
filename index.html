@@ -1000,7 +1000,7 @@
         if (['fly', 'glide', 'flock'].includes(sp.kind)) {
             y = v.y + Math.sin(s * 0.7 + v.seed) * 9 + Math.sin(s * 1.9 + v.seed) * 3;
             g.translate(x, y);
-            g.scale(v.dir * k, k);
+            g.scale(v.dir * k * 1.35, k * 1.35);
             if (sp.kind === 'flock') {
                 for (const b of v.flock) {
                     g.save();
