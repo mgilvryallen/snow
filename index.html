@@ -941,16 +941,18 @@
     // through Photon, then the nearest stations are listed
     const PLACE_API = 'https://photon.komoot.io/api/';
     const places = new Map(); // query -> place, or null when nothing was found
+    const placeFailed = new Set(); // queries whose lookup didn't get through (tried again later)
     let placeTimer = null;
 
     function findPlace(text) {
         const key = words(text).join(' ');
-        if (key.length < 3 || places.has(key)) return;
+        if (key.length < 3 || places.has(key) || placeFailed.has(key)) return;
         clearTimeout(placeTimer);
         placeTimer = setTimeout(async () => {
+            const done = () => { if (words($('search').value).join(' ') === key) renderList(); };
             try {
                 const res = await fetch(`${PLACE_API}?q=${encodeURIComponent(text.trim())}&limit=6&lang=en`);
-                if (!res.ok) return;
+                if (!res.ok) throw new Error('place search ' + res.status);
                 const data = await res.json();
                 const f = (data.features || []).find(f => ['US', 'CA'].includes((f.properties || {}).countrycode));
                 let place = null;
@@ -961,8 +963,13 @@
                     place = { name: p.name || text.trim(), where, lat, lon };
                 }
                 places.set(key, place);
-                if (words($('search').value).join(' ') === key) renderList();
-            } catch (e) { /* offline: names still work */ }
+                done();
+            } catch (e) {
+                // Offline or the place search is down: station names still work
+                placeFailed.add(key);
+                done();
+                setTimeout(() => placeFailed.delete(key), 30000);
+            }
         }, 450);
     }
 
@@ -1020,7 +1027,8 @@
             }
         }
         if (!named.length) {
-            if (!places.has(key) && key.length >= 3) list.append(hint('Looking for that place…'));
+            if (placeFailed.has(key)) list.append(hint('No station by that name, and the place search couldn’t be reached just now.'));
+            else if (!places.has(key) && key.length >= 3) list.append(hint('Looking for that place…'));
             else list.append(hint('Nothing by that name. Try a nearby town, peak or lake, or Near me.'));
         }
         findPlace(text);
