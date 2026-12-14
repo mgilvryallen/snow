@@ -19,7 +19,7 @@ It then opens like a regular app. Offline it shows the last readings it loaded.
 
 ## Where the numbers come from
 
-Daily readings from the USDA Natural Resources Conservation Service [SNOTEL network](https://www.nrcs.usda.gov/programs-initiatives/sswsf-snow-survey-and-water-supply-forecasting-program), read straight from its public Air and Water Database API (no key needed). Readings are provisional and post about once a day. The usual depth is the median depth on that date over the station's own past winters (Big Red Mountain's go back to 2000). Snow water is compared with its official 1991 to 2020 median.
+Daily readings from the USDA Natural Resources Conservation Service [SNOTEL network](https://www.nrcs.usda.gov/programs-initiatives/sswsf-snow-survey-and-water-supply-forecasting-program), read straight from its public Air and Water Database API (no key needed). Readings are provisional and post about once a day. The usual depth is the median depth on that date over the station's own past winters (Big Red Mountain's go back to 2000). Snow water is compared with its official 1991 to 2020 median. Place names typed in the station search (a town, a peak, a lake) are looked up on [OpenStreetMap](https://www.openstreetmap.org/copyright) through komoot's free [Photon](https://photon.komoot.io) search, which sends it what you type.
 
 ## Make your own copy
 

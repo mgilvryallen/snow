@@ -255,6 +255,15 @@
             white-space: nowrap;
         }
 
+        .list .section {
+            margin: 0;
+            padding: 16px 2px 6px;
+            font-size: 13px;
+            letter-spacing: 0.04em;
+            color: #6a7684;
+            border-bottom: 1px solid #e3e8ee;
+        }
+
         .hint {
             font-size: 13px;
             color: #5b6878;
@@ -928,37 +937,93 @@
         return score > 0 ? score : null;
     }
 
+    // Place names (Mt Ashland, Crater Lake, a town) are looked up on OpenStreetMap
+    // through Photon, then the nearest stations are listed
+    const PLACE_API = 'https://photon.komoot.io/api/';
+    const places = new Map(); // query -> place, or null when nothing was found
+    let placeTimer = null;
+
+    function findPlace(text) {
+        const key = words(text).join(' ');
+        if (key.length < 3 || places.has(key)) return;
+        clearTimeout(placeTimer);
+        placeTimer = setTimeout(async () => {
+            try {
+                const res = await fetch(`${PLACE_API}?q=${encodeURIComponent(text.trim())}&limit=6&lang=en`);
+                if (!res.ok) return;
+                const data = await res.json();
+                const f = (data.features || []).find(f => ['US', 'CA'].includes((f.properties || {}).countrycode));
+                let place = null;
+                if (f) {
+                    const p = f.properties;
+                    const [lon, lat] = f.geometry.coordinates;
+                    const where = p.countrycode === 'US' ? (p.state || '') : (p.state || 'Canada');
+                    place = { name: p.name || text.trim(), where, lat, lon };
+                }
+                places.set(key, place);
+                if (words($('search').value).join(' ') === key) renderList();
+            } catch (e) { /* offline: names still work */ }
+        }, 450);
+    }
+
+    function stationButton(s, mi) {
+        const b = document.createElement('button');
+        if (station && s.triplet === station.triplet) b.className = 'current';
+        const name = document.createElement('span'); name.className = 'name'; name.textContent = s.name;
+        const meta = document.createElement('span'); meta.className = 'meta';
+        meta.textContent = `${s.state} · ${Math.round(s.elevation).toLocaleString()} ft · ${mi < 1 ? '<1' : Math.round(mi)} mi`;
+        b.append(name, meta);
+        b.addEventListener('click', () => { closeSheets(); choose(s.triplet); });
+        return b;
+    }
+
+    function hint(text, cls) {
+        const p = document.createElement('p');
+        p.className = cls || 'hint';
+        p.textContent = text;
+        return p;
+    }
+
     function renderList() {
         const list = $('list');
         list.innerHTML = '';
         if (!stations) {
-            const p = document.createElement('p');
-            p.className = 'hint';
-            p.textContent = stationsFailed ? 'Couldn’t load the list of stations. It loads when you’re back online.' : 'Loading the list of stations…';
-            list.append(p);
+            list.append(hint(stationsFailed ? 'Couldn’t load the list of stations. It loads when you’re back online.' : 'Loading the list of stations…'));
             return;
         }
-        const qw = words($('search').value);
+        const text = $('search').value;
+        const qw = words(text);
         const from = origin || station || { lat: 42.05257, lon: -122.85487 };
         let rows = stations.map(s => ({ s, mi: milesBetween(from, s), score: qw.length ? fit(s, qw) : 0 }));
         if (qw.length) rows = rows.filter(r => r.score != null);
         rows.sort((a, b) => (b.score - a.score) || (a.mi - b.mi));
-        for (const { s, mi } of rows.slice(0, 80)) {
-            const b = document.createElement('button');
-            if (station && s.triplet === station.triplet) b.className = 'current';
-            const name = document.createElement('span'); name.className = 'name'; name.textContent = s.name;
-            const meta = document.createElement('span'); meta.className = 'meta';
-            meta.textContent = `${s.state} · ${Math.round(s.elevation).toLocaleString()} ft · ${mi < 1 ? '<1' : Math.round(mi)} mi`;
-            b.append(name, meta);
-            b.addEventListener('click', () => { closeSheets(); choose(s.triplet); });
-            list.append(b);
+
+        if (!qw.length) {
+            for (const { s, mi } of rows.slice(0, 80)) list.append(stationButton(s, mi));
+            return;
         }
-        if (!rows.length) {
-            const p = document.createElement('p');
-            p.className = 'hint';
-            p.textContent = 'No station by that name. Try a nearby peak or lake, or Near me.';
-            list.append(p);
+
+        const key = qw.join(' ');
+        const place = places.get(key);
+        const shown = new Set();
+        const named = rows.slice(0, place ? 6 : 80);
+        for (const { s, mi } of named) { list.append(stationButton(s, mi)); shown.add(s.triplet); }
+
+        if (place) {
+            const near = stations.map(s => ({ s, mi: milesBetween(place, s) }))
+                .filter(r => r.mi < 150 && !shown.has(r.s.triplet))
+                .sort((a, b) => a.mi - b.mi).slice(0, 15);
+            if (near.length) {
+                list.append(hint(`Near ${place.name}${place.where ? ', ' + place.where : ''}`, 'section'));
+                for (const { s, mi } of near) list.append(stationButton(s, mi));
+                return;
+            }
         }
+        if (!named.length) {
+            if (!places.has(key) && key.length >= 3) list.append(hint('Looking for that place…'));
+            else list.append(hint('Nothing by that name. Try a nearby town, peak or lake, or Near me.'));
+        }
+        findPlace(text);
     }
 
     // ---------- loading ----------
